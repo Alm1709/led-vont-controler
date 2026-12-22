@@ -93,12 +93,15 @@ async function rodar(tipo) {
       });
     } else {
       fase += passou / (11000 - vel * 1000 + 500);
-      const nivel = (1 - Math.cos(2 * Math.PI * fase)) / 2;
-      rgb = paleta[Math.floor(fase) % paleta.length].map(c => c * nivel * k);
+      // nunca apaga de todo, e a cor muda aos poucos
+      const nivel = 0.08 + 0.92 * (1 - Math.cos(2 * Math.PI * fase)) / 2;
+      const i = Math.floor(fase), f = fase - i;
+      const de = paleta[i % paleta.length], para = paleta[(i + 1) % paleta.length];
+      rgb = de.map((c, j) => (c + (para[j] - c) * f) * nivel * k);
     }
     enviar([0x00, 0x06, 0x05, 0x00, ...rgb.map(Math.round)]);
     await fila;
-    await new Promise(ok => setTimeout(ok, 90));
+    await new Promise(ok => setTimeout(ok, 20));
   }
 }
 
