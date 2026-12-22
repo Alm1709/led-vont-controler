@@ -13,6 +13,7 @@
   .cores{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
   .cores button{height:64px;margin:0}
   input[type=color]{width:100%;height:64px;border:0;background:none}
+  #brilho,#velocidade{width:100%;margin:12px 0 20px}
   #status{color:#aaa;min-height:1.4em}
 </style>
 </head>
@@ -24,7 +25,16 @@
   <button class="ctl" id="ligar" disabled>Ligar</button>
   <button class="ctl" id="desligar" disabled>Desligar</button>
 </div>
+<label for="brilho">Brilho: <span id="valor">100</span>%</label>
+<input class="ctl" type="range" id="brilho" min="5" max="100" value="100" disabled>
 <div class="cores" id="cores"></div>
+<div class="linha">
+  <button class="ctl" id="arco" disabled>Arco-íris</button>
+  <button class="ctl" id="respirar" disabled>Respiração</button>
+</div>
+<button class="ctl" id="parar" disabled>Parar efeito</button>
+<label for="velocidade">Velocidade do efeito</label>
+<input class="ctl" type="range" id="velocidade" min="1" max="10" value="4" disabled>
 <input class="ctl" type="color" id="seletor" value="#ff0000" disabled aria-label="Escolher cor">
 
 <script>
@@ -48,9 +58,57 @@ function enviar(dados) {
 }
 
 const energia = ligado => enviar([0x00, 0x01, 0x09, ligado ? 1 : 0]);
+let base = '#ff0000', efeito = 0, ativo = false, trava = null;
+
+function parar() {
+  efeito++;
+  ativo = false;
+  if (trava) trava.release().catch(() => {});
+  trava = null;
+}
+
+// Os efeitos são gerados pelo celular, enviando uma cor após a outra
+async function rodar(tipo) {
+  parar();
+  const meu = efeito;
+  ativo = true;
+  energia(true);
+  try {
+    const t = await navigator.wakeLock.request('screen');
+    if (meu === efeito) trava = t; else t.release();
+  } catch (e) {}
+  const paleta = [[255,0,0],[255,48,0],[255,144,0],[0,255,0],[0,255,255],[0,0,255],[128,0,255]];
+  let antes = performance.now(), matiz = 0, fase = 0;
+  while (meu === efeito) {
+    const agora = performance.now(), passou = Math.min(agora - antes, 500);
+    antes = agora;
+    const vel = +document.getElementById('velocidade').value;
+    const k = document.getElementById('brilho').value / 100;
+    let rgb;
+    if (tipo === 'arco') {
+      matiz = (matiz + passou * vel * 0.012) % 360;
+      rgb = [5, 3, 1].map(n => {
+        const x = (n + matiz / 60) % 6;
+        return 255 * (1 - Math.max(0, Math.min(x, 4 - x, 1))) * k;
+      });
+    } else {
+      fase += passou / (11000 - vel * 1000 + 500);
+      const nivel = (1 - Math.cos(2 * Math.PI * fase)) / 2;
+      rgb = paleta[Math.floor(fase) % paleta.length].map(c => c * nivel * k);
+    }
+    enviar([0x00, 0x06, 0x05, 0x00, ...rgb.map(Math.round)]);
+    await fila;
+    await new Promise(ok => setTimeout(ok, 90));
+  }
+}
+
 const cor = hex => {
+  parar();
+  base = hex;
   const v = parseInt(hex.slice(1), 16);
-  enviar([0x00, 0x06, 0x05, 0x00, v >> 16, (v >> 8) & 255, v & 255]);
+  const k = document.getElementById('brilho').value / 100;
+  const [r, g, az] = [v >> 16, (v >> 8) & 255, v & 255].map(c => Math.round(c * k));
+  enviar([0x00, 0x06, 0x05, 0x00, r, g, az]);
 };
 
 function habilitar(sim) {
@@ -63,7 +121,7 @@ document.getElementById('conectar').onclick = async () => {
     const aparelho = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: 'Vont' }], optionalServices: [0xFFE0]
     });
-    aparelho.addEventListener('gattserverdisconnected', () => { habilitar(false); status('Desconectado'); });
+    aparelho.addEventListener('gattserverdisconnected', () => { parar(); habilitar(false); status('Desconectado'); });
     status('Conectando...');
     const servidor = await aparelho.gatt.connect();
     const servico = await servidor.getPrimaryService(0xFFE0);
@@ -76,11 +134,16 @@ document.getElementById('conectar').onclick = async () => {
 };
 
 document.getElementById('ligar').onclick = () => energia(true);
-document.getElementById('desligar').onclick = () => energia(false);
+document.getElementById('desligar').onclick = () => { parar(); energia(false); };
+document.getElementById('arco').onclick = () => rodar('arco');
+document.getElementById('respirar').onclick = () => rodar('respirar');
+document.getElementById('parar').onclick = () => cor(base);
 document.getElementById('seletor').onchange = e => cor(e.target.value);
+document.getElementById('brilho').oninput = e => document.getElementById('valor').textContent = e.target.value;
+document.getElementById('brilho').onchange = () => { if (!ativo) cor(base); };
 
 [['#ff0000','Vermelho'],['#00ff00','Verde'],['#0000ff','Azul'],['#ffffff','Branco'],
- ['#ff3000','Laranja'],['#ff9000','Amarelo'],['#00ffff','Ciano'],['#8000ff','Roxo']].forEach(([hex, nome]) => {
+ ['#ff3000','Laranja'],['#ff9000','Amarelo'],['#00ffff','Ciano'],['#8000ff','Roxo'],['#c94d4d','Coral'],['#7d1111','Vinho']].forEach(([hex, nome]) => {
   const b = document.createElement('button');
   b.className = 'ctl';
   b.disabled = true;
