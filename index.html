@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minha Fita LED</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:24px;max-width:420px;margin-inline:auto}
+  h1{font-size:1.4rem}
+  button{font-size:1.1rem;padding:16px;border:0;border-radius:12px;background:#333;color:#fff;width:100%;margin:6px 0}
+  button:disabled{opacity:.4}
+  .linha{display:flex;gap:10px}
+  .cores{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
+  .cores button{height:64px;margin:0}
+  input[type=color]{width:100%;height:64px;border:0;background:none}
+  #status{color:#aaa;min-height:1.4em}
+</style>
+</head>
+<body>
+<h1>Minha Fita LED</h1>
+<button id="conectar">Conectar</button>
+<p id="status">Desconectado</p>
+<div class="linha">
+  <button class="ctl" id="ligar" disabled>Ligar</button>
+  <button class="ctl" id="desligar" disabled>Desligar</button>
+</div>
+<div class="cores" id="cores"></div>
+<input class="ctl" type="color" id="seletor" value="#ff0000" disabled aria-label="Escolher cor">
+
+<script>
+let canal = null, serie = 0xFFFF, fila = Promise.resolve();
+const status = t => document.getElementById('status').textContent = t;
+
+// Formato: AA55 | tamanho | série | 80 | comando | dados | (soma & FF) ^ 33
+function pacote(comando, dados) {
+  const n = dados.length + 9;
+  const p = [0xAA, 0x55, n >> 8, n & 255, serie >> 8, serie & 255, 0x80, comando, ...dados];
+  serie = serie > 1 ? serie - 1 : 0xFFFF;
+  p.push((p.reduce((a, b) => a + b, 0) & 255) ^ 0x33);
+  return new Uint8Array(p);
+}
+
+// Envia um de cada vez: o Bluetooth do navegador não aceita escritas simultâneas
+function enviar(dados) {
+  fila = fila
+    .then(() => canal.writeValueWithResponse(pacote(0x83, dados)))
+    .catch(e => status('Erro ao enviar: ' + e.message));
+}
+
+const energia = ligado => enviar([0x00, 0x01, 0x09, ligado ? 1 : 0]);
+const cor = hex => {
+  const v = parseInt(hex.slice(1), 16);
+  enviar([0x00, 0x06, 0x05, 0x00, v >> 16, (v >> 8) & 255, v & 255]);
+};
+
+function habilitar(sim) {
+  document.querySelectorAll('.ctl').forEach(e => e.disabled = !sim);
+}
+
+document.getElementById('conectar').onclick = async () => {
+  if (!navigator.bluetooth) return status('Abra no Chrome do Android, por um endereço https.');
+  try {
+    const aparelho = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'Vont' }], optionalServices: [0xFFE0]
+    });
+    aparelho.addEventListener('gattserverdisconnected', () => { habilitar(false); status('Desconectado'); });
+    status('Conectando...');
+    const servidor = await aparelho.gatt.connect();
+    const servico = await servidor.getPrimaryService(0xFFE0);
+    canal = await servico.getCharacteristic(0xFFE1);
+    habilitar(true);
+    status('Conectado a ' + aparelho.name);
+  } catch (e) {
+    status('Não conectou: ' + e.message);
+  }
+};
+
+document.getElementById('ligar').onclick = () => energia(true);
+document.getElementById('desligar').onclick = () => energia(false);
+document.getElementById('seletor').onchange = e => cor(e.target.value);
+
+[['#ff0000','Vermelho'],['#00ff00','Verde'],['#0000ff','Azul'],['#ffffff','Branco'],
+ ['#ff7f00','Laranja'],['#ffff00','Amarelo'],['#00ffff','Ciano'],['#8000ff','Roxo']].forEach(([hex, nome]) => {
+  const b = document.createElement('button');
+  b.className = 'ctl';
+  b.disabled = true;
+  b.style.background = hex;
+  b.setAttribute('aria-label', nome);
+  b.onclick = () => cor(hex);
+  document.getElementById('cores').appendChild(b);
+});
+</script>
+</body>
+</html>
