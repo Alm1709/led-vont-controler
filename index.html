@@ -80,11 +80,11 @@ document.getElementById('desligar').onclick = () => energia(false);
 document.getElementById('seletor').onchange = e => cor(e.target.value);
 
 [['#ff0000','Vermelho'],['#00ff00','Verde'],['#0000ff','Azul'],['#ffffff','Branco'],
- ['#ff7f00','Laranja'],['#ffff00','Amarelo'],['#00ffff','Ciano'],['#8000ff','Roxo']].forEach(([hex, nome]) => {
+ ['#ff3000','Laranja'],['#ff9000','Amarelo'],['#00ffff','Ciano'],['#8000ff','Roxo']].forEach(([hex, nome]) => {
   const b = document.createElement('button');
   b.className = 'ctl';
   b.disabled = true;
-  b.style.background = hex;
+  b.style.background = {Laranja:'#ff7f00',Amarelo:'#ffff00'}[nome] || hex;
   b.setAttribute('aria-label', nome);
   b.onclick = () => cor(hex);
   document.getElementById('cores').appendChild(b);
